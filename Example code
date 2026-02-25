@@ -1,0 +1,65 @@
+import pandas as pd
+import numpy as np
+
+#ref_df is the golden dataset, target_df is the alternative dataset
+def bin_full_df_by_mz(ref_df, target_df, ppm):
+    ref_mz = np.array(ref_df.columns.astype(float)) # m/z from golden dataset
+    target_mz = np.array(target_df.columns.astype(float)) # m/z from alternate dataset
+
+    flagged = []
+    matched_pairs = []  
+
+    for i, mz in enumerate(ref_mz):
+        diffs = np.abs(target_mz - mz)
+        tolerance = (ppm*target_mz)/1000000  # element-wise tolerance per target m/z
+        matches = np.where(diffs <= tolerance)[0]
+
+        if len(matches) == 1:
+            matched_mz = target_mz[matches[0]]
+            matched_pairs.append({"ref_mz": mz, "matched_mz": matched_mz}) 
+        elif len(matches) > 1:
+            flagged.append({
+                'index': i,
+                'ref_mz': mz,
+                'candidates': target_mz[matches]
+            })
+
+    return flagged, matched_pairs 
+
+target_df = RSDfiltered_T1lin
+ref_df = RSDfiltered_T2
+
+# Tolerances to loop over
+tolerances = [
+   20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 
+   40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59,
+   60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79,
+   80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 
+   100
+]
+
+summary_rows = [] 
+with pd.ExcelWriter("ppm_binning_results.xlsx") as writer:
+    for ppm in tolerances:
+        print(f"Processing ppm tolerance = {ppm}")
+        
+        flagged, matches = bin_full_df_by_mz(ref_df, target_df, ppm)
+        num_matches = len(matches)
+        print(f"Number of matched features at tolerance ppm {ppm}: {num_matches}")
+        num_flagged = len(flagged)
+        print(f"Number of ambiguous (flagged) matches at tolerance ppm {ppm}: {num_flagged}")
+        summary_rows.append({
+            "ppm": ppm,
+            "Num_Matches": num_matches,
+            "Num_Flagged": num_flagged
+        })
+        
+        df_flagged = pd.DataFrame([
+            {"Target Index": f["index"], "Target m/z": f["ref_mz"], "Candidate Matches": ', '.join(map(str, f["candidates"]))}
+            for f in flagged
+        ])
+        df_flagged.to_excel(writer, sheet_name=f"Flagged_ppm_{ppm}", index=False)
+        df_matches = pd.DataFrame(matches)
+        df_matches.to_excel(writer, sheet_name=f"Matches_ppm_{ppm}", index=False)
+    df_summary = pd.DataFrame(summary_rows)
+   df_summary.to_excel(writer, sheet_name="Summary", index=False)
